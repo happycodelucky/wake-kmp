@@ -102,9 +102,8 @@ Allowed exceptions:
 **Concurrency:**
 
 - `kotlinx.coroutines` only. Every `CoroutineScope` has a clear owner with a
-  defined cancellation lifecycle. Wake holds no scopes — its sends run on
-  `withContext(Dispatchers.IO)` (Android) / `Dispatchers.Default` (Apple K/N
-  has no `IO`).
+  defined cancellation lifecycle. Wake holds no scopes — its blocking socket and
+  ARP syscalls run on `withContext(Dispatchers.IO)` across all targets.
 - No `GlobalScope`. Ever.
 - Cancellation propagates; it is never caught and turned into a value. No
   catch-all (`catch (e: Throwable)`, `runCatching`) around suspending calls —

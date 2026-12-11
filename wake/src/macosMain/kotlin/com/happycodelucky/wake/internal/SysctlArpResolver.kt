@@ -10,7 +10,7 @@
  * `wake_arp_lookup` from the `arp` cinterop; this Kotlin just marshals the IPv4
  * address into network byte order, allocates the 6-byte output buffer, and maps
  * the shim's return code. Mirrors `PosixUdpBroadcaster`'s cinterop idiom:
- * `memScoped` + `Dispatchers.Default` (Apple Kotlin/Native has no `Dispatchers.IO`).
+ * `memScoped` + `Dispatchers.IO`.
  */
 @file:OptIn(ExperimentalForeignApi::class)
 
@@ -23,6 +23,7 @@ import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 
 // wake_arp_lookup return codes (see arp.def): 0 found, 1 not found, <0 -errno.
@@ -38,9 +39,7 @@ internal class SysctlArpResolver : ArpResolver {
         // sockaddr_in.sin_addr.s_addr); the shim compares against that field.
         val networkOrder = hostToNetworkOrder(hostOrder)
 
-        // Apple Kotlin/Native has no Dispatchers.IO; Default is the documented
-        // choice for a short blocking syscall (mirrors PosixUdpBroadcaster).
-        return withContext(Dispatchers.Default) {
+        return withContext(Dispatchers.IO) {
             memScoped {
                 val out = allocArray<UByteVar>(MAC_LENGTH)
                 when (val rc = wake_arp_lookup(networkOrder, out)) {

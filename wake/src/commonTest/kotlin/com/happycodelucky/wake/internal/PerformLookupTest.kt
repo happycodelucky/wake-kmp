@@ -146,4 +146,15 @@ class PerformLookupTest {
             assertNull(returned)
             assertFalse(job.isActive)
         }
+
+    @Test
+    fun resolved_outcome_uses_structural_mac_equality() {
+        val a = ArpLookupOutcome.Resolved(byteArrayOf(1, 2, 3, 4, 5, 6))
+        val b = ArpLookupOutcome.Resolved(byteArrayOf(1, 2, 3, 4, 5, 6))
+        val c = ArpLookupOutcome.Resolved(byteArrayOf(1, 2, 3, 4, 5, 7))
+
+        assertEquals(a, b)
+        assertEquals(a.hashCode(), b.hashCode())
+        assertFalse(a == c)
+    }
 }

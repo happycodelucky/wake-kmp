@@ -24,6 +24,7 @@
 package com.happycodelucky.wake.internal
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
@@ -34,8 +35,10 @@ import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import platform.posix.AF_INET
+import platform.posix.EINTR
 import platform.posix.IPPROTO_UDP
 import platform.posix.SOCK_DGRAM
 import platform.posix.SOL_SOCKET
@@ -47,7 +50,6 @@ import platform.posix.setsockopt
 import platform.posix.sockaddr
 import platform.posix.sockaddr_in
 import platform.posix.socket
-import platform.posix.uint32_tVar
 
 internal class PosixUdpBroadcaster : UdpBroadcaster {
     @Suppress("ReturnCount") // Guard-clause validation before entering socket memScoped block.
@@ -60,58 +62,74 @@ internal class PosixUdpBroadcaster : UdpBroadcaster {
         }
         val networkOrderAddress = hostToNetworkOrder(hostOrderAddress)
 
-        // Apple Kotlin/Native has no Dispatchers.IO; Default is the documented
-        // choice for a short blocking syscall.
-        return withContext(Dispatchers.Default) {
-            memScoped {
-                val fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-                if (fd < 0) {
-                    return@memScoped WakeSendOutcome.Failed("socket() failed, errno=$errno")
-                }
-                try {
-                    // Enable broadcast on the socket.
-                    val enable = alloc<uint32_tVar>()
-                    enable.value = 1u
-                    val optResult =
-                        setsockopt(
-                            fd,
-                            SOL_SOCKET,
-                            SO_BROADCAST,
-                            enable.ptr,
-                            sizeOf<uint32_tVar>().convert(),
-                        )
-                    if (optResult != 0) {
-                        return@memScoped WakeSendOutcome.Failed("setsockopt(SO_BROADCAST) failed, errno=$errno")
-                    }
+        return withContext(Dispatchers.IO) {
+            sendDatagram(packet, networkOrderAddress, port)
+        }
+    }
 
-                    // Destination address — fields are assigned in network byte
-                    // order, computed in pure Kotlin (see file header).
-                    val addr = alloc<sockaddr_in>()
-                    addr.sin_family = AF_INET.convert()
-                    addr.sin_port = portToNetworkOrder(port)
-                    addr.sin_addr.s_addr = networkOrderAddress
-
-                    val sent =
-                        packet.usePinned { pinned ->
-                            sendto(
-                                fd,
-                                pinned.addressOf(0),
-                                packet.size.convert(),
-                                0,
-                                addr.ptr.reinterpret<sockaddr>(),
-                                sizeOf<sockaddr_in>().convert(),
-                            )
-                        }
-
-                    if (sent < 0) {
-                        WakeSendOutcome.Failed("sendto() failed, errno=$errno")
-                    } else {
-                        WakeSendOutcome.Sent
-                    }
-                } finally {
-                    close(fd)
-                }
+    @Suppress("ReturnCount")
+    private fun sendDatagram(packet: ByteArray, networkOrderAddress: UInt, port: Int): WakeSendOutcome =
+        memScoped {
+            val fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+            if (fd < 0) {
+                val err = errno
+                return@memScoped WakeSendOutcome.Failed("socket() failed, errno=$err")
             }
+            try {
+                // Enable broadcast on the socket (POSIX SO_BROADCAST takes an `int`).
+                val enable = alloc<IntVar>()
+                enable.value = 1
+                val optResult =
+                    setsockopt(
+                        fd,
+                        SOL_SOCKET,
+                        SO_BROADCAST,
+                        enable.ptr,
+                        sizeOf<IntVar>().convert(),
+                    )
+                if (optResult != 0) {
+                    val err = errno
+                    return@memScoped WakeSendOutcome.Failed("setsockopt(SO_BROADCAST) failed, errno=$err")
+                }
+
+                // Destination address — fields are assigned in network byte
+                // order, computed in pure Kotlin (see file header).
+                val addr = alloc<sockaddr_in>()
+                addr.sin_len = sizeOf<sockaddr_in>().convert()
+                addr.sin_family = AF_INET.convert()
+                addr.sin_port = portToNetworkOrder(port)
+                addr.sin_addr.s_addr = networkOrderAddress
+
+                sendWithRetry(fd, packet, addr)
+            } finally {
+                close(fd)
+            }
+        }
+
+    private fun sendWithRetry(fd: Int, packet: ByteArray, addr: sockaddr_in): WakeSendOutcome {
+        var sent = -1L
+        var err = 0
+        packet.usePinned { pinned ->
+            do {
+                sent =
+                    sendto(
+                        fd,
+                        pinned.addressOf(0),
+                        packet.size.convert(),
+                        0,
+                        addr.ptr.reinterpret<sockaddr>(),
+                        sizeOf<sockaddr_in>().convert(),
+                    )
+                if (sent < 0) {
+                    err = errno
+                }
+            } while (sent < 0 && err == EINTR)
+        }
+
+        return when {
+            sent < 0 -> WakeSendOutcome.Failed("sendto() failed, errno=$err")
+            sent != packet.size.toLong() -> WakeSendOutcome.Failed("sendto() short write: sent $sent of ${packet.size} bytes")
+            else -> WakeSendOutcome.Sent
         }
     }
 }

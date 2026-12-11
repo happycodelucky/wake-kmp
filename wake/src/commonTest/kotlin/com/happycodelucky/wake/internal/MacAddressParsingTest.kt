@@ -76,6 +76,17 @@ class MacAddressParsingTest {
     }
 
     @Test
+    fun rejects_mixed_stray_and_mispositioned_separators() {
+        assertNull(parseMacBytes("AA:BB-CC:DD-EE:FF"))
+        assertNull(parseMacBytes(":AA:BB:CC:DD:EE:FF"))
+        assertNull(parseMacBytes("AA:BB:CC:DD:EE:FF:"))
+        assertNull(parseMacBytes(":::AABBCCDDEEFF---"))
+        assertNull(parseMacBytes("A:ABBCCDDEEFF"))
+        assertNull(parseMacBytes("AABB-CCDDEEFF"))
+        assertNull(parseMacBytes("AA::BB:CC:DD:EE:FF"))
+    }
+
+    @Test
     fun rejects_empty_and_blank() {
         assertNull(parseMacBytes(""))
         assertNull(parseMacBytes("   "))

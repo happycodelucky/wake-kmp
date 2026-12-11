@@ -51,10 +51,6 @@ kotlin {
             implementation(project(":wake-testing"))
         }
 
-        androidMain.dependencies {
-            implementation(libs.kotlinx.coroutines.android)
-        }
-
         // jvmSharedTest is the intermediate test set both `jvmTest` and
         // `androidHostTest` depend on (set up in the convention plugin). The
         // live loopback-socket test (JvmUdpBroadcasterTest) lives here, so its
@@ -171,7 +167,7 @@ mavenPublishing {
         description.set(
             "Kotlin Multiplatform Wake-on-LAN / Wake-on-Wireless: send a " +
                 "magic packet over UDP broadcast to wake a device by MAC " +
-                "address, on iOS, macOS, and Android.",
+                "address, on iOS, macOS, Android, and JVM.",
         )
     }
 }
