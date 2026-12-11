@@ -30,14 +30,22 @@ import com.happycodelucky.wake.WakeException
  * @param port the destination UDP port.
  * @return success, or a failure holding a [WakeException].
  */
+@Suppress("ReturnCount") // Guard-clause early-returns for input validation keep the happy path flat.
 internal suspend fun performWake(broadcaster: UdpBroadcaster, mac: String, broadcastAddress: String, port: Int): Result<Unit> {
     val macBytes =
         parseMacBytes(mac)
             ?: return Result.failure(WakeException.InvalidMacAddress(mac))
+    val parsedAddress =
+        parseIpv4(broadcastAddress)
+            ?: return Result.failure(WakeException.NetworkError("invalid broadcast address: \"$broadcastAddress\""))
+    if (port !in MIN_UDP_PORT..MAX_UDP_PORT) {
+        return Result.failure(WakeException.NetworkError("invalid UDP port: $port (must be in $MIN_UDP_PORT..$MAX_UDP_PORT)"))
+    }
 
     val packet = buildMagicPacket(macBytes)
+    val canonicalAddress = formatIpv4(parsedAddress)
 
-    return when (val outcome = broadcaster.send(packet, broadcastAddress, port)) {
+    return when (val outcome = broadcaster.send(packet, canonicalAddress, port)) {
         is WakeSendOutcome.Sent -> Result.success(Unit)
         is WakeSendOutcome.Failed -> Result.failure(WakeException.NetworkError(outcome.message, outcome.cause))
     }

@@ -61,6 +61,24 @@ class JvmUdpBroadcasterTest {
         }
 
     @Test
+    fun blank_broadcast_address_returns_Failed_instead_of_sending_to_loopback() =
+        runTest {
+            val packet = buildMagicPacket(ByteArray(6) { 0xFF.toByte() })
+
+            assertIs<WakeSendOutcome.Failed>(JvmUdpBroadcaster().send(packet, "", 9))
+            assertIs<WakeSendOutcome.Failed>(JvmUdpBroadcaster().send(packet, "   ", 9))
+        }
+
+    @Test
+    fun out_of_range_port_returns_Failed() =
+        runTest {
+            val packet = buildMagicPacket(ByteArray(6) { 0xFF.toByte() })
+
+            assertIs<WakeSendOutcome.Failed>(JvmUdpBroadcaster().send(packet, "127.0.0.1", -1))
+            assertIs<WakeSendOutcome.Failed>(JvmUdpBroadcaster().send(packet, "127.0.0.1", 65536))
+        }
+
+    @Test
     fun full_wake_through_performWake_succeeds_over_loopback() =
         runTest {
             DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { receiver ->

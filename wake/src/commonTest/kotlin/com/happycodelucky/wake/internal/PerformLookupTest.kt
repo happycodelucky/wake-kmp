@@ -1,11 +1,17 @@
 package com.happycodelucky.wake.internal
 
 import com.happycodelucky.wake.MacLookupException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * White-box test of [performLookup]'s orchestration. Uses an in-test recording
@@ -92,5 +98,52 @@ class PerformLookupTest {
 
             assertEquals(1, resolver.resolveCount)
             assertEquals("10.0.0.1", resolver.requestedIp)
+        }
+
+    @Test
+    fun padded_ip_is_canonicalized_before_calling_resolver() =
+        runTest {
+            val resolver = RecordingResolver(ArpLookupOutcome.NotFound)
+
+            val result = performLookup(resolver, "  192.168.1.42  ")
+
+            assertEquals(1, resolver.resolveCount)
+            assertEquals("192.168.1.42", resolver.requestedIp)
+            val error = assertIs<MacLookupException.NotInCache>(result.exceptionOrNull())
+            assertEquals("192.168.1.42", error.ip)
+        }
+
+    @Test
+    fun leading_zero_ip_is_rejected_and_never_reads() =
+        runTest {
+            val resolver = RecordingResolver()
+
+            val result = performLookup(resolver, "192.168.010.001")
+
+            assertIs<MacLookupException.InvalidIpAddress>(result.exceptionOrNull())
+            assertEquals(0, resolver.resolveCount)
+        }
+
+    @Test
+    fun cancellation_propagates_instead_of_becoming_a_failure() =
+        runTest {
+            var resolveEntered = false
+            val suspendingResolver =
+                object : ArpResolver {
+                    override suspend fun resolve(ipv4: String): ArpLookupOutcome {
+                        resolveEntered = true
+                        awaitCancellation()
+                    }
+                }
+            var returned: Result<String>? = null
+
+            val job = launch { returned = performLookup(suspendingResolver, "192.168.1.42") }
+            yield()
+            assertTrue(resolveEntered)
+            job.cancelAndJoin()
+
+            assertTrue(job.isCancelled)
+            assertNull(returned)
+            assertFalse(job.isActive)
         }
 }

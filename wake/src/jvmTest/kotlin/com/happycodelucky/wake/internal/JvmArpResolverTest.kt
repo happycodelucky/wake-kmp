@@ -1,8 +1,16 @@
 package com.happycodelucky.wake.internal
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
  * Hermetic tests of the JVM ARP resolver's pure text parsers. Feeds sample
@@ -123,4 +131,100 @@ class JvmArpResolverTest {
 
         assertIs<ArpLookupOutcome.NotFound>(parseArpCommandOutput(output, "192.168.1.5"))
     }
+
+    @Test
+    fun arp_output_does_not_match_prefix_colliding_ip() {
+        val output =
+            """
+            ? (192.168.1.10) at 11:22:33:44:55:66 on en0 ifscope [ethernet]
+            ? (192.168.1.100) at 66:55:44:33:22:11 on en0 ifscope [ethernet]
+            """.trimIndent()
+
+        assertIs<ArpLookupOutcome.NotFound>(parseArpCommandOutput(output, "192.168.1.1"))
+    }
+
+    @Test
+    fun arp_output_picks_exact_ip_even_when_prefix_collision_appears_first() {
+        val output =
+            """
+            ? (192.168.1.10) at 11:22:33:44:55:66 on en0 ifscope [ethernet]
+            ? (192.168.1.1) at aa:bb:cc:dd:ee:ff on en0 ifscope [ethernet]
+            """.trimIndent()
+
+        val resolved = assertIs<ArpLookupOutcome.Resolved>(parseArpCommandOutput(output, "192.168.1.1"))
+        assertContentEquals(expectedMac, resolved.mac)
+    }
+
+    @Test
+    fun parses_windows_arp_a_output_with_hyphen_mac() {
+        val output =
+            """
+            Interface: 192.168.1.2 --- 0x6
+              Internet Address      Physical Address      Type
+              192.168.1.5           aa-bb-cc-dd-ee-ff     dynamic
+            """.trimIndent()
+
+        val resolved = assertIs<ArpLookupOutcome.Resolved>(parseArpCommandOutput(output, "192.168.1.5"))
+        assertContentEquals(expectedMac, resolved.mac)
+    }
+
+    @Test
+    fun arp_command_uses_dash_a_on_windows_and_dash_n_elsewhere() {
+        assertEquals(listOf("arp", "-a", "192.168.1.5"), arpCommandForOs("Windows 11", "192.168.1.5"))
+        assertEquals(listOf("arp", "-n", "192.168.1.5"), arpCommandForOs("Mac OS X", "192.168.1.5"))
+        assertEquals(listOf("arp", "-n", "192.168.1.5"), arpCommandForOs("Linux", "192.168.1.5"))
+    }
+
+    @Test
+    fun proc_net_arp_checks_complete_flag_bit() {
+        val content =
+            """
+            IP address       HW type     Flags       HW address            Mask     Device
+            192.168.1.5      0x1         0x6         aa:bb:cc:dd:ee:ff     *        eth0
+            192.168.1.6      0x1         0x4         11:22:33:44:55:66     *        eth0
+            """.trimIndent()
+
+        val permComplete = assertIs<ArpLookupOutcome.Resolved>(parseProcNetArp(content, "192.168.1.5"))
+        assertContentEquals(expectedMac, permComplete.mac)
+        assertIs<ArpLookupOutcome.NotFound>(parseProcNetArp(content, "192.168.1.6"))
+    }
+
+    @Test
+    fun hung_arp_command_times_out_and_returns_Failed() =
+        runTest {
+            val resolver =
+                JvmArpResolver(
+                    procArpPath = "/nonexistent/proc/net/arp",
+                    commandTimeoutMillis = 150L,
+                    commandBuilder = { listOf("sleep", "5") },
+                )
+
+            val outcome = resolver.resolve("192.168.1.5")
+
+            val failed = assertIs<ArpLookupOutcome.Failed>(outcome)
+            assertTrue(failed.message.contains("timed out", ignoreCase = true))
+        }
+
+    @Test
+    fun cancelling_arp_command_propagates_cancellation() =
+        runTest {
+            val started = CompletableDeferred<Unit>()
+            val resolver =
+                JvmArpResolver(
+                    procArpPath = "/nonexistent/proc/net/arp",
+                    commandTimeoutMillis = 5_000L,
+                    commandBuilder = {
+                        started.complete(Unit)
+                        listOf("sleep", "5")
+                    },
+                )
+            var outcome: ArpLookupOutcome? = null
+
+            val job = launch(Dispatchers.Default) { outcome = resolver.resolve("192.168.1.5") }
+            withContext(Dispatchers.Default) { started.await() }
+            job.cancelAndJoin()
+
+            assertTrue(job.isCancelled)
+            assertEquals(null, outcome)
+        }
 }

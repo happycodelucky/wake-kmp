@@ -30,12 +30,14 @@ import com.happycodelucky.wake.MacLookupException
  *   [MacLookupException].
  */
 internal suspend fun performLookup(resolver: ArpResolver, ip: String): Result<String> {
-    parseIpv4(ip)
-        ?: return Result.failure(MacLookupException.InvalidIpAddress(ip))
+    val parsed =
+        parseIpv4(ip)
+            ?: return Result.failure(MacLookupException.InvalidIpAddress(ip))
+    val canonicalIp = formatIpv4(parsed)
 
-    return when (val outcome = resolver.resolve(ip)) {
+    return when (val outcome = resolver.resolve(canonicalIp)) {
         is ArpLookupOutcome.Resolved -> Result.success(formatMac(outcome.mac))
-        is ArpLookupOutcome.NotFound -> Result.failure(MacLookupException.NotInCache(ip))
+        is ArpLookupOutcome.NotFound -> Result.failure(MacLookupException.NotInCache(canonicalIp))
         is ArpLookupOutcome.Failed -> Result.failure(MacLookupException.LookupFailed(outcome.message))
     }
 }
