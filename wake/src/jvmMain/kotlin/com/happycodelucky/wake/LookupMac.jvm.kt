@@ -30,9 +30,10 @@ import com.happycodelucky.wake.internal.performLookup
  * form that [Wake.up] accepts, so it can be passed straight to a wake.
  *
  * ```kotlin
- * lookupMac("192.168.1.42")
- *     .mapCatching { mac -> Wake.up(mac).getOrThrow() }
- *     .onFailure { e -> println("could not wake: ${e.message}") }
+ * lookupMac("192.168.1.42").fold(
+ *     onSuccess = { mac -> Wake.up(mac).onFailure { e -> println("could not wake: ${e.message}") } },
+ *     onFailure = { e -> println("could not look up MAC: ${e.message}") },
+ * )
  * ```
  *
  * @param ip the target device's IPv4 address, in dotted-quad form.

@@ -39,7 +39,11 @@ internal sealed interface ArpLookupOutcome {
      * The address was found; [mac] is exactly [MAC_LENGTH] bytes in big-endian
      * wire order.
      */
-    data class Resolved(val mac: ByteArray) : ArpLookupOutcome
+    data class Resolved(val mac: ByteArray) : ArpLookupOutcome {
+        override fun equals(other: Any?): Boolean = this === other || (other is Resolved && mac.contentEquals(other.mac))
+
+        override fun hashCode(): Int = mac.contentHashCode()
+    }
 
     /** The address was not present in the ARP cache (or its entry was incomplete). */
     data object NotFound : ArpLookupOutcome

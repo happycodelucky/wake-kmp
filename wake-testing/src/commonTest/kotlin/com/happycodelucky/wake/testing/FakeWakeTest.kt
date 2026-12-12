@@ -5,6 +5,9 @@ import com.happycodelucky.wake.DEFAULT_BROADCAST_ADDRESS
 import com.happycodelucky.wake.DEFAULT_WAKE_PORT
 import com.happycodelucky.wake.WakeException
 import com.happycodelucky.wake.WakeSender
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -90,5 +93,23 @@ class FakeWakeTest {
             val result = sender.up("AA:BB:CC:DD:EE:FF")
 
             assertTrue(result.isSuccess)
+        }
+
+    @Test
+    fun callCount_and_calls_stay_consistent_under_concurrent_updates() =
+        runTest {
+            val fake = FakeWake()
+            val jobs =
+                List(50) { index ->
+                    launch(Dispatchers.Default) {
+                        val hex = index.toString(16).padStart(2, '0').uppercase()
+                        fake.up("AA:BB:CC:DD:EE:$hex")
+                    }
+                }
+            jobs.joinAll()
+
+            assertEquals(50, fake.callCount)
+            assertEquals(50, fake.calls.size)
+            assertTrue(fake.wasCalled)
         }
 }

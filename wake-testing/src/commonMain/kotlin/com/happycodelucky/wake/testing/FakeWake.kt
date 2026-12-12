@@ -12,8 +12,8 @@
  * packet. Construct one, inject it where your code expects a [WakeSender], then
  * assert on what was requested. There is nothing to install or restore.
  *
- * Kotlin-only (`@HiddenFromObjC`), like the [com.happycodelucky.wake.WakeSender]
- * seam it implements.
+ * Kotlin-only (`@HiddenFromObjC`): Swift consumers use the bundled Swift
+ * `FakeWake` shipped in `WakeKit` (`src/appleMain/swift/FakeWake.swift`).
  */
 @file:OptIn(ExperimentalObjCRefinement::class)
 
@@ -62,12 +62,11 @@ public data class WakeCall(val mac: String, val broadcastAddress: String, val po
  */
 @HiddenFromObjC
 public class FakeWake(private val result: Result<Unit> = Result.success(Unit)) : WakeSender {
-    private val _callCount = atomic(0)
     private val _calls = atomic(emptyList<WakeCall>())
 
     /** Total number of [up] calls received. */
     public val callCount: Int
-        get() = _callCount.value
+        get() = _calls.value.size
 
     /** Every [up] call in the order received. */
     public val calls: List<WakeCall>
@@ -79,17 +78,15 @@ public class FakeWake(private val result: Result<Unit> = Result.success(Unit)) :
 
     /** `true` once [up] has been called at least once. */
     public val wasCalled: Boolean
-        get() = _callCount.value > 0
+        get() = _calls.value.isNotEmpty()
 
     override suspend fun up(mac: String, broadcastAddress: String, port: Int): Result<Unit> {
-        _callCount.incrementAndGet()
         _calls.update { it + WakeCall(mac, broadcastAddress, port) }
         return result
     }
 
     /** Clear all recorded calls. Useful between assertion blocks. */
     public fun reset() {
-        _callCount.value = 0
         _calls.value = emptyList()
     }
 }

@@ -47,6 +47,14 @@ struct WakeSwiftTests {
             try await Wake.up(mac: "AA:BB:CC:DD:EE:FF", broadcastAddress: "999.1.1.1").get()
         }
         expect(network is WakeException.NetworkError, "bad broadcast address throws WakeException.NetworkError")
+        let blankAddress = await thrown {
+            try await Wake.up(mac: "AA:BB:CC:DD:EE:FF", broadcastAddress: "").get()
+        }
+        expect(blankAddress is WakeException.NetworkError, "blank broadcast address throws WakeException.NetworkError")
+        let badPort = await thrown {
+            try await Wake.up(mac: "AA:BB:CC:DD:EE:FF", broadcastAddress: "255.255.255.255", port: 70000).get()
+        }
+        expect(badPort is WakeException.NetworkError, "out-of-range port throws WakeException.NetworkError")
         let failed = try? await Wake.up(mac: "bad")
         if case .failure(let e)? = failed?.result(as: Void.self) {
             expect(e is WakeException.InvalidMacAddress, "result(as:) gives Swift.Result.failure with the Kotlin exception")
