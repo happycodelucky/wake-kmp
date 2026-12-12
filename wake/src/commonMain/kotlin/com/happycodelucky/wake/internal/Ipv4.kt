@@ -14,8 +14,8 @@ private const val MAX_OCTET_VALUE = 255
 private const val BYTE_MASK = 0xFFu
 private const val BYTE_MASK_INT = 0xFF
 
-/** Valid UDP port range (`0..65535`). */
-internal const val MIN_UDP_PORT: Int = 0
+/** Sendable UDP destination ports (`1..65535`); both Darwin and `java.net` refuse to send to port 0. */
+internal const val MIN_UDP_PORT: Int = 1
 internal const val MAX_UDP_PORT: Int = 65535
 
 // Bit offsets of each byte within a 32-bit word, byte 0 = least significant.

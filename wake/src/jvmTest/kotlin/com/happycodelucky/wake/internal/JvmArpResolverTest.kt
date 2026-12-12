@@ -255,4 +255,22 @@ class JvmArpResolverTest {
 
             assertIs<ArpLookupOutcome.Failed>(resolver.resolve("192.168.1.5"))
         }
+
+    @Test
+    fun incomplete_row_does_not_hide_a_later_complete_one() {
+        val proc =
+            """
+            IP address       HW type     Flags       HW address            Mask     Device
+            192.168.1.5      0x1         0x0         00:00:00:00:00:00     *        wlan0
+            192.168.1.5      0x1         0x2         aa:bb:cc:dd:ee:ff     *        eth0
+            """.trimIndent()
+        val command =
+            """
+            ? (192.168.1.5) at (incomplete) on en0 ifscope [ethernet]
+            ? (192.168.1.5) at aa:bb:cc:dd:ee:ff on en1 ifscope [ethernet]
+            """.trimIndent()
+
+        assertContentEquals(expectedMac, assertIs<ArpLookupOutcome.Resolved>(parseProcNetArp(proc, "192.168.1.5")).mac)
+        assertContentEquals(expectedMac, assertIs<ArpLookupOutcome.Resolved>(parseArpCommandOutput(command, "192.168.1.5")).mac)
+    }
 }

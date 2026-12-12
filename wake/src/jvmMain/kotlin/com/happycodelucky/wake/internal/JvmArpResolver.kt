@@ -105,6 +105,9 @@ internal suspend fun runArpCommand(command: List<String>, timeoutMillis: Long = 
     runInterruptible(Dispatchers.IO) {
         val process = ProcessBuilder(command).redirectErrorStream(true).start()
         // A FutureTask, unlike a shared buffer, hands the reader's failure back to the caller.
+        // A plain daemon thread, not a coroutine: a blocking pipe read ignores cancellation, and
+        // structured concurrency would wait for it, so a descendant holding the pipe open would
+        // defeat the timeout. This thread can be abandoned instead.
         val output = FutureTask { process.inputStream.bufferedReader().use { it.readText() } }
         Thread(output, "wake-arp-reader").apply {
             isDaemon = true
@@ -153,9 +156,8 @@ internal fun parseProcNetArp(content: String, ip: String): ArpLookupOutcome {
         .forEach { line ->
             val columns = line.trim().split(Regex("\\s+"))
             if (columns.size >= PROC_ARP_MIN_COLUMNS && columns[PROC_ARP_COLUMN_IP] == ip) {
-                if (!isProcArpComplete(columns[PROC_ARP_COLUMN_FLAGS])) {
-                    return ArpLookupOutcome.NotFound
-                }
+                // Another interface may hold a complete row for the same IP, so keep scanning.
+                if (!isProcArpComplete(columns[PROC_ARP_COLUMN_FLAGS])) return@forEach
                 return macTokenToOutcome(columns[PROC_ARP_COLUMN_MAC])
             }
         }
@@ -188,7 +190,7 @@ internal fun parseArpCommandOutput(output: String, ip: String): ArpLookupOutcome
             if (line.contains("no entry", ignoreCase = true) ||
                 line.contains("incomplete", ignoreCase = true)
             ) {
-                return ArpLookupOutcome.NotFound
+                return@forEach // a later line (another interface) may be resolved
             }
             val mac = firstMacToken(line) ?: return@forEach
             return macTokenToOutcome(mac)

@@ -204,7 +204,7 @@ class PerformWakeTest {
     @Test
     fun out_of_range_port_fails_with_NetworkError_and_never_sends() =
         runTest {
-            for (badPort in listOf(-1, -100, 65536, 70000)) {
+            for (badPort in listOf(-1, -100, 0, 65536, 70000)) {
                 val broadcaster = RecordingBroadcaster()
                 val result =
                     performWake(
@@ -222,7 +222,7 @@ class PerformWakeTest {
     @Test
     fun boundary_ports_and_padded_broadcast_address_are_canonicalized() =
         runTest {
-            for (validPort in listOf(0, 65535)) {
+            for (validPort in listOf(1, 65535)) {
                 val broadcaster = RecordingBroadcaster()
                 val result =
                     performWake(
