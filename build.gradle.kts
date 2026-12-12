@@ -7,8 +7,6 @@
  * (CLAUDE.md §10).
  */
 
-import nl.littlerobots.vcu.plugin.versionSelector
-
 plugins {
     alias(libs.plugins.kotlin.multiplatform) apply false
     // kotlin.jvm is applied by the :apps:cli sample only. Declared here (apply
@@ -34,17 +32,15 @@ plugins {
     // lands in build/dokka/html). Standalone — there is no docs site.
     alias(libs.plugins.dokka)
 
-    // Dependency-update tooling (mise dependencies:outdated / dependencies:update).
-    // ben-manes reports updates; version-catalog-update rewrites libs.versions.toml.
-    alias(libs.plugins.ben.manes.versions)
-    alias(libs.plugins.version.catalog.update)
-
-    // Build-health tooling. dependency-analysis adds the root `buildHealth` task
-    // (mise dependencies:analyze) — unused/misused/transitive dependency advice.
     // (Gradle Doctor was removed: its JAVA_HOME/daemon checks were switched off
     // here, Gradle's problems report and `--profile` cover the rest, and it
-    // blocked Gradle 10 — `mise run build:profile` replaces `build:doctor`.)
-    alias(libs.plugins.dependency.analysis)
+    // blocked Gradle 10 — `mise run build:profile` replaces `build:doctor`.
+    // ben-manes/version-catalog-update/dependency-analysis were removed too:
+    // dependencies are bumped agentically — web-search the latest stable,
+    // CLAUDE.md §2 — not via an automated catalog rewrite, and
+    // dependency-analysis's AGP-version advisory warning fired on every
+    // invocation. Public ABI hygiene is still enforced by KGP's
+    // `checkKotlinAbi`.)
 }
 
 allprojects {
@@ -54,46 +50,6 @@ allprojects {
     // non-release builds with `-Pversion=…-ci.N`; a pre-release passes its own
     // `-Pversion`. Nothing ever writes an override back.
     version = providers.gradleProperty("version").get()
-}
-
-// Stable-only dependency updates (CLAUDE.md §2 / §10: no EAP / RC / Beta on
-// main). ben-manes' `-Drevision=release` only controls which metadata it reads;
-// it still lists pre-releases as candidates. This predicate rejects any version
-// that isn't a stable release (catches -Beta, -RC, -alpha, -M1, -eap,
-// -SNAPSHOT, …), so `mise run dependencies:outdated` shows only real upgrades.
-fun isStableVersion(version: String): Boolean {
-    val hasStableKeyword = listOf("RELEASE", "FINAL", "GA").any { version.uppercase().contains(it) }
-    val looksLikePlainNumber = "^[0-9,.v-]+(-r)?$".toRegex().matches(version)
-    return hasStableKeyword || looksLikePlainNumber
-}
-
-tasks.withType<com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask>().configureEach {
-    rejectVersionIf {
-        !isStableVersion(candidate.version)
-    }
-}
-
-// version-catalog-update (`mise run dependencies:update`) resolves versions
-// itself — it does NOT read ben-manes' report — and its default selector
-// (PREFER_STABLE) accepts a pre-release whenever the current version is one. So
-// it gets the same stable-only predicate explicitly, plus:
-//   - pin `kotlin`: the Kotlin pin is SKIE-bound (CLAUDE.md §8); an automated
-//     rewrite must never move it.
-//   - keepUnusedVersions: SDK levels, deployment targets and tool versions are
-//     read via `findVersion(...)`/typed accessors, not `version.ref`, so VCU
-//     would otherwise treat them as unused and delete them.
-//   - sortByKey = false: keep the hand-grouped sections.
-// VCU also drops end-of-line comments on rewrite, so catalog comments go on
-// their own line above the entry.
-versionCatalogUpdate {
-    versionSelector { isStableVersion(it.candidate.version) }
-    sortByKey.set(false)
-    keep {
-        keepUnusedVersions.set(true)
-    }
-    pin {
-        versions.add("kotlin")
-    }
 }
 
 subprojects {
@@ -107,13 +63,6 @@ subprojects {
     pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
         apply(plugin = "org.jlleitschuh.gradle.ktlint")
         apply(plugin = "io.gitlab.arturbosch.detekt")
-        // dependency-analysis must be applied to the SUBPROJECTS it analyzes, not
-        // just the root (the root only hosts the aggregating `buildHealth` task).
-        // In v2+ a root-only application is flagged as a likely misconfiguration —
-        // "No project health reports found" — so scope it here to the published
-        // library modules, alongside the lint plugins, and `mise run
-        // dependencies:analyze` gets real per-module advice.
-        apply(plugin = "com.autonomousapps.dependency-analysis")
     }
 
     plugins.withId("org.jlleitschuh.gradle.ktlint") {

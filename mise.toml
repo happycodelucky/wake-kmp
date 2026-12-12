@@ -19,7 +19,7 @@
 
 [tools]
 java   = "temurin-21"                  # CLAUDE.md §2 — JDK 21 LTS, Apple Silicon aarch64.
-gradle = "9.7.1"                       # Matches gradle/wrapper/gradle-wrapper.properties.
+gradle = "9.9.4"                       # Matches gradle/wrapper/gradle-wrapper.properties.
 gh     = "2.101.0"                     # release.yml uses gh (`gh release view`/`edit`, `gh api`).
 
 # Deliberately NOT pinned here:
@@ -96,12 +96,6 @@ run = "./gradlew :wake:checkKotlinAbi"
 [tasks."api:dump"]
 description = "Regenerate the committed public API/ABI dump for :wake after an INTENTIONAL public change. Review + commit the api/ diff."
 run = "./gradlew :wake:updateKotlinAbi"
-
-# --- build health ----------------------------------------------------------
-
-[tasks."dependencies:analyze"]
-description = "Dependency hygiene: unused deps, api-vs-implementation misuse, undeclared transitives (dependency-analysis)."
-run = "./gradlew buildHealth"
 
 [tasks."build:profile"]
 description = "Profile a real build — per-task timings, configuration time, dependency resolution (local HTML report)."
@@ -248,26 +242,14 @@ depends = ["publish:local"]
 run = 'sh scripts/check-llms.sh "$(python3 scripts/changeset.py snapshot)"'
 
 # --- dependencies ----------------------------------------------------------
-# Nothing bumps dependencies automatically: run these, review the diff, open a PR.
-
-# ben-manes (>= 0.55) supports parallel execution and the configuration cache,
-# so `dependencies:outdated` runs with the repo defaults. version-catalog-update
-# (`dependencies:update`) is independent of ben-manes and still can't be stored
-# in the configuration cache (it reads `Task.project` at execution time), so its
-# task passes `--no-configuration-cache` to skip the discarded-entry noise. The
-# Kotlin pin and the stable-only rule for both live in the root build script.
-[tasks."dependencies:outdated"]
-description = "List dependencies with newer stable versions (ben-manes gradle-versions-plugin)."
-run = "./gradlew dependencyUpdates -Drevision=release"
-
-[tasks."dependencies:update"]
-description = "Rewrite gradle/libs.versions.toml to the latest stable versions, then review the diff (version-catalog-update)."
-# Not truly interactive: it rewrites the catalog; review with `git diff
-# gradle/libs.versions.toml` and accept or revert. Kotlin is pinned (SKIE-bound,
-# CLAUDE.md §8) — VCU leaves it alone. Web-search any bump before accepting
-# (CLAUDE.md §2). Dry run: `./gradlew versionCatalogUpdate --interactive` writes
-# gradle/libs.versions.updates.toml instead (delete it afterwards).
-run = "./gradlew versionCatalogUpdate --no-configuration-cache"
+# Dependencies are bumped agentically, not by an automated catalog rewrite:
+# web-search the latest stable version before bumping anything (CLAUDE.md §2),
+# add it to gradle/libs.versions.toml only, and open a PR. Dependabot
+# (.github/dependabot.yml) passively watches for weekly bumps across Gradle and
+# GitHub Actions; GitHub's native security alerts cover CVEs without needing a
+# local dependency-analysis/ben-manes/version-catalog-update plugin stack
+# (removed — it drifted from mise.toml's own pins and warned on every AGP
+# version this repo ever ran).
 
 # --- aggregates ------------------------------------------------------------
 
