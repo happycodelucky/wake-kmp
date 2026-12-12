@@ -23,8 +23,7 @@ Xcode is not managed by mise — install a recent Xcode that SKIE supports.
    types, `@ObjCName`/`@Throws`, no `kotlin.Result` at the boundary) at design
    time, not after.
 4. Adding a dependency? Web-search the latest stable and add it to
-   `gradle/libs.versions.toml` only. `mise run dependencies:outdated` lists what
-   has newer stable releases.
+   `gradle/libs.versions.toml` only.
 5. Run `mise tasks` for every command — build, test, lint and release all go
    through `mise run <task>`.
 6. Does the change reach consumers (library code, public API, published
