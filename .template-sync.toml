@@ -242,7 +242,7 @@ synced = "2026-09-24"
 [[decision]]
 change = "mise [tools] loose pins (temurin-21, gh latest, python, xcodegen)"
 status = "skipped"
-reason = "Wake keeps exact tool pins (reproducible); python/xcodegen serve the docs site and sample apps it doesn't have."
+reason = "Java takes the loose temurin-21 pin since PR #19 (an exact build was withdrawn and broke CI); gradle and gh stay exact; python/xcodegen serve the docs site and sample apps Wake doesn't have."
 synced = "2026-09-24"
 
 [[decision]]

@@ -1,6 +1,7 @@
 package com.happycodelucky.wake.internal
 
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
@@ -45,6 +46,23 @@ class Ipv4Test {
         assertNull(parseIpv4("192..1.1"))
         assertNull(parseIpv4("192.168.1."))
         assertNull(parseIpv4("-1.0.0.0"))
+    }
+
+    @Test
+    fun rejects_leading_zeros_in_octets() {
+        assertNull(parseIpv4("192.168.01.1"))
+        assertNull(parseIpv4("00.0.0.0"))
+        assertNull(parseIpv4("192.168.010.005"))
+    }
+
+    @Test
+    fun formats_and_converts_ipv4_bytes() {
+        assertEquals("192.168.1.255", formatIpv4(0xC0A801FFu))
+        assertEquals("0.0.0.0", formatIpv4(0x00000000u))
+        assertContentEquals(
+            byteArrayOf(192.toByte(), 168.toByte(), 1.toByte(), 255.toByte()),
+            ipv4ToBytes(0xC0A801FFu),
+        )
     }
 
     @Test
