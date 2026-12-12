@@ -62,14 +62,13 @@ jobs:
       # — the check that a dependency's minCompileSdk fits our compileSdk. `check`
       # never runs it, so without this step it first fails at release time (the
       # 1.1.0 release did, on KotlinResult 1.0.0's minCompileSdk=37).
-      - name: Lint, JVM + Android tests, Android AAR, sample CLI, dependency analysis
+      - name: Lint, JVM + Android tests, Android AAR, sample CLI
         run: |
           mise run lint
           mise run test:jvm
           mise run test:android
           mise run build:android
           mise run test:cli
-          mise run dependencies:analyze
 
       - name: Upload reports on failure
         if: failure()
@@ -79,7 +78,6 @@ jobs:
           path: |
             wake/build/reports/
             wake-testing/build/reports/
-            build/reports/dependency-analysis/
           if-no-files-found: ignore
 
   # --- Apple leg: the expensive Mac-only verification ------------------------

@@ -4,8 +4,8 @@
  * A plain `kotlin("jvm")` application (NOT the `wake.kmp-library` convention
  * plugin): it is a runnable tool, not a published KMP library, so it ships no
  * framework/AAR/SKIE/Maven artifact, declares no ABI dump, and is not wired into
- * the ktlint/detekt/dependency-analysis hooks (those key on the multiplatform
- * plugin in the root build). It depends on `:wake` and drives the public
+ * the ktlint/detekt hooks (those key on the multiplatform plugin in the root
+ * build). It depends on `:wake` and drives the public
  * `Wake.up(...)` and JVM `lookupMac(...)` APIs.
  */
 
