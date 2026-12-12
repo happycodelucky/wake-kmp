@@ -22,11 +22,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 private const val PROC_NET_ARP_PATH = "/proc/net/arp"
 private const val ARP_PROCESS_TIMEOUT_MILLIS = 2_000L
-private const val READER_JOIN_TIMEOUT_MILLIS = 500L
+private const val OUTPUT_READ_TIMEOUT_MILLIS = 500L
 
 // /proc/net/arp columns: "IP address  HW type  Flags  HW address  Mask  Device".
 private const val PROC_ARP_COLUMN_IP = 0
@@ -42,6 +46,9 @@ internal sealed interface ArpCommandOutcome {
     data class Completed(val output: String) : ArpCommandOutcome
 
     data object TimedOut : ArpCommandOutcome
+
+    /** The command ran, but its output could not be read in full. */
+    data class Unreadable(val reason: String) : ArpCommandOutcome
 }
 
 internal class JvmArpResolver(
@@ -61,6 +68,7 @@ internal class JvmArpResolver(
                     when (val result = runArpCommand(commandBuilder(ipv4), commandTimeoutMillis)) {
                         is ArpCommandOutcome.Completed -> parseArpCommandOutput(result.output, ipv4)
                         is ArpCommandOutcome.TimedOut -> ArpLookupOutcome.Failed("arp command timed out after ${commandTimeoutMillis}ms")
+                        is ArpCommandOutcome.Unreadable -> ArpLookupOutcome.Failed(result.reason)
                     }
                 }
             } catch (e: CancellationException) {
@@ -96,35 +104,38 @@ internal fun arpCommandForOs(osName: String, ipv4: String): List<String> =
 internal suspend fun runArpCommand(command: List<String>, timeoutMillis: Long = ARP_PROCESS_TIMEOUT_MILLIS): ArpCommandOutcome =
     runInterruptible(Dispatchers.IO) {
         val process = ProcessBuilder(command).redirectErrorStream(true).start()
-        val outputBuffer = StringBuilder()
-        val readerThread =
-            Thread(
-                {
-                    runCatching {
-                        process.inputStream.bufferedReader().use { reader ->
-                            outputBuffer.append(reader.readText())
-                        }
-                    }
-                },
-                "wake-arp-reader",
-            ).apply {
-                isDaemon = true
-                start()
-            }
+        // A FutureTask, unlike a shared buffer, hands the reader's failure back to the caller.
+        val output = FutureTask { process.inputStream.bufferedReader().use { it.readText() } }
+        Thread(output, "wake-arp-reader").apply {
+            isDaemon = true
+            start()
+        }
         try {
             if (!process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly()
-                readerThread.join(READER_JOIN_TIMEOUT_MILLIS)
                 ArpCommandOutcome.TimedOut
             } else {
-                readerThread.join(READER_JOIN_TIMEOUT_MILLIS)
-                ArpCommandOutcome.Completed(outputBuffer.toString())
+                awaitArpOutput(output)
             }
         } finally {
             if (process.isAlive) {
                 process.destroyForcibly()
             }
         }
+    }
+
+/**
+ * Wait for the reader of an exited `arp` child to deliver its [output]. A read that
+ * fails or never finishes is [ArpCommandOutcome.Unreadable], never an empty
+ * [ArpCommandOutcome.Completed], which would parse as "not in the cache".
+ */
+internal fun awaitArpOutput(output: Future<String>, timeoutMillis: Long = OUTPUT_READ_TIMEOUT_MILLIS): ArpCommandOutcome =
+    try {
+        ArpCommandOutcome.Completed(output.get(timeoutMillis, TimeUnit.MILLISECONDS))
+    } catch (e: ExecutionException) {
+        ArpCommandOutcome.Unreadable("could not read arp output: ${e.cause?.message ?: e.message}")
+    } catch (e: TimeoutException) {
+        ArpCommandOutcome.Unreadable("arp output did not close within ${timeoutMillis}ms: ${e::class.simpleName}")
     }
 
 /**

@@ -6,6 +6,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.concurrent.CompletableFuture
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -226,5 +228,31 @@ class JvmArpResolverTest {
 
             assertTrue(job.isCancelled)
             assertEquals(null, outcome)
+        }
+
+    @Test
+    fun failed_output_read_is_Unreadable() {
+        val output = CompletableFuture<String>().apply { completeExceptionally(IOException("stream closed")) }
+
+        val unreadable = assertIs<ArpCommandOutcome.Unreadable>(awaitArpOutput(output))
+        assertTrue("stream closed" in unreadable.reason)
+    }
+
+    @Test
+    fun unfinished_output_read_is_Unreadable() {
+        assertIs<ArpCommandOutcome.Unreadable>(awaitArpOutput(CompletableFuture(), timeoutMillis = 10L))
+    }
+
+    @Test
+    fun arp_output_held_open_after_exit_returns_Failed_instead_of_NotFound() =
+        runTest {
+            val resolver =
+                JvmArpResolver(
+                    procArpPath = "/nonexistent/proc/net/arp",
+                    // The background child inherits stdout and keeps the pipe open after the shell exits.
+                    commandBuilder = { listOf("sh", "-c", "sleep 2 & exit 0") },
+                )
+
+            assertIs<ArpLookupOutcome.Failed>(resolver.resolve("192.168.1.5"))
         }
 }
