@@ -31,8 +31,8 @@ import com.happycodelucky.wake.internal.performLookup
  *
  * ```kotlin
  * lookupMac("192.168.1.42").fold(
- *     onSuccess = { mac -> Wake.up(mac) },
- *     onFailure = { e -> println("could not wake: ${e.message}") },
+ *     onSuccess = { mac -> Wake.up(mac).onFailure { e -> println("could not wake: ${e.message}") } },
+ *     onFailure = { e -> println("could not look up MAC: ${e.message}") },
  * )
  * ```
  *
