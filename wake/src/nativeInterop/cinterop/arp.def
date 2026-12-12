@@ -28,6 +28,8 @@ language = C
 #include <net/route.h>
 #include <netinet/in.h>
 #include <netinet/if_ether.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -40,6 +42,7 @@ language = C
       : (1 + (((sa)->sa_len - 1) | (sizeof(uint32_t) - 1))) )
 
 #define WAKE_MAC_LEN 6
+#define WAKE_SYSCTL_MAX_ATTEMPTS 5
 
 // Look up the 6-byte MAC for an IPv4 address (network byte order, as in
 // sockaddr_in.sin_addr.s_addr) in the live ARP cache.
@@ -50,7 +53,11 @@ language = C
 //  < 0  -> error; the value is -errno.
 //
 // The caller must provide room for WAKE_MAC_LEN (6) bytes in out.
-static int wake_arp_lookup(unsigned int ipv4_net_order, unsigned char *out) {
+static int wake_arp_lookup(uint32_t ipv4_net_order, unsigned char *out) {
+    if (out == NULL) {
+        return -EINVAL;
+    }
+
     int mib[6];
     mib[0] = CTL_NET;
     mib[1] = PF_ROUTE;
@@ -59,41 +66,89 @@ static int wake_arp_lookup(unsigned int ipv4_net_order, unsigned char *out) {
     mib[4] = NET_RT_FLAGS;
     mib[5] = RTF_LLINFO;
 
+    char *buf = NULL;
     size_t needed = 0;
-    if (sysctl(mib, 6, NULL, &needed, NULL, 0) < 0) {
-        return -errno;
-    }
-    if (needed == 0) {
-        return 1; // empty table -> not found
-    }
-
-    char *buf = (char *)malloc(needed);
-    if (buf == NULL) {
-        return -ENOMEM;
-    }
-    if (sysctl(mib, 6, buf, &needed, NULL, 0) < 0) {
-        int saved = -errno;
+    for (int attempt = 0; attempt < WAKE_SYSCTL_MAX_ATTEMPTS; attempt++) {
+        size_t size = 0;
+        if (sysctl(mib, 6, NULL, &size, NULL, 0) < 0) {
+            return -errno;
+        }
+        if (size == 0) {
+            return 1; // empty table -> not found
+        }
+        // Add 25% headroom so minor concurrent ARP table growth doesn't force ENOMEM.
+        size_t alloc_size = size + (size / 4);
+        if (alloc_size < size) {
+            alloc_size = size;
+        }
+        buf = (char *)malloc(alloc_size);
+        if (buf == NULL) {
+            return -ENOMEM;
+        }
+        needed = alloc_size;
+        if (sysctl(mib, 6, buf, &needed, NULL, 0) == 0) {
+            break;
+        }
+        int saved = errno;
         free(buf);
-        return saved;
+        buf = NULL;
+        if (saved != ENOMEM || attempt == WAKE_SYSCTL_MAX_ATTEMPTS - 1) {
+            return -saved;
+        }
     }
 
     int result = 1; // default: not found
     char *lim = buf + needed;
     char *next = buf;
-    while (next < lim) {
+    while ((size_t)(lim - next) >= sizeof(struct rt_msghdr)) {
         struct rt_msghdr *rtm = (struct rt_msghdr *)next;
-        struct sockaddr_inarp *sin = (struct sockaddr_inarp *)(rtm + 1);
-        // The link-layer sockaddr immediately follows the inet sockaddr, padded
-        // to the next 4-byte boundary.
-        struct sockaddr_dl *sdl =
-            (struct sockaddr_dl *)((char *)sin + WAKE_SA_SIZE((struct sockaddr *)sin));
-
-        if (sin->sin_addr.s_addr == ipv4_net_order && sdl->sdl_alen == WAKE_MAC_LEN) {
-            memcpy(out, (unsigned char *)LLADDR(sdl), WAKE_MAC_LEN);
-            result = 0;
+        size_t msglen = (size_t)rtm->rtm_msglen;
+        if (msglen < sizeof(struct rt_msghdr) || msglen > (size_t)(lim - next)) {
             break;
         }
-        next += rtm->rtm_msglen;
+        char *msg_end = next + msglen;
+        next = msg_end;
+
+        if ((rtm->rtm_addrs & (RTA_DST | RTA_GATEWAY)) != (RTA_DST | RTA_GATEWAY)) {
+            continue;
+        }
+
+        char *sin_ptr = (char *)(rtm + 1);
+        if ((size_t)(msg_end - sin_ptr) < sizeof(struct sockaddr_inarp)) {
+            continue;
+        }
+        struct sockaddr_inarp *sin = (struct sockaddr_inarp *)sin_ptr;
+        if (sin->sin_family != AF_INET || sin->sin_addr.s_addr != ipv4_net_order) {
+            continue;
+        }
+
+        size_t sin_size = WAKE_SA_SIZE((struct sockaddr *)sin);
+        if (sin_size > (size_t)(msg_end - sin_ptr)) {
+            continue;
+        }
+
+        // The link-layer sockaddr immediately follows the inet sockaddr, padded
+        // to the next 4-byte boundary.
+        char *sdl_ptr = sin_ptr + sin_size;
+        if ((size_t)(msg_end - sdl_ptr) < offsetof(struct sockaddr_dl, sdl_data)) {
+            continue;
+        }
+        struct sockaddr_dl *sdl = (struct sockaddr_dl *)sdl_ptr;
+        if (sdl->sdl_family != AF_LINK || sdl->sdl_alen != WAKE_MAC_LEN) {
+            continue;
+        }
+
+        size_t lladdr_end = offsetof(struct sockaddr_dl, sdl_data)
+            + (size_t)sdl->sdl_nlen
+            + (size_t)sdl->sdl_alen;
+        if (lladdr_end > (size_t)(msg_end - sdl_ptr) ||
+            (sdl->sdl_len > 0 && lladdr_end > (size_t)sdl->sdl_len)) {
+            continue;
+        }
+
+        memcpy(out, (unsigned char *)LLADDR(sdl), WAKE_MAC_LEN);
+        result = 0;
+        break;
     }
 
     free(buf);

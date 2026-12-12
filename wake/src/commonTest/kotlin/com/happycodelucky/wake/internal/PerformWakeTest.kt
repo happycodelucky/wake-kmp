@@ -182,4 +182,59 @@ class PerformWakeTest {
             assertNull(returned)
             assertFalse(job.isActive)
         }
+
+    @Test
+    fun invalid_broadcast_address_fails_with_NetworkError_and_never_sends() =
+        runTest {
+            for (bad in listOf("", "   ", "999.1.1.1", "example.com", "192.168.01.255")) {
+                val broadcaster = RecordingBroadcaster()
+                val result =
+                    performWake(
+                        broadcaster = broadcaster,
+                        mac = "AA:BB:CC:DD:EE:FF",
+                        broadcastAddress = bad,
+                        port = DEFAULT_WAKE_PORT,
+                    )
+
+                assertIs<WakeException.NetworkError>(result.exceptionOrNull(), "expected NetworkError for \"$bad\"")
+                assertEquals(0, broadcaster.sendCount, "broadcaster must not be invoked for \"$bad\"")
+            }
+        }
+
+    @Test
+    fun out_of_range_port_fails_with_NetworkError_and_never_sends() =
+        runTest {
+            for (badPort in listOf(-1, -100, 0, 65536, 70000)) {
+                val broadcaster = RecordingBroadcaster()
+                val result =
+                    performWake(
+                        broadcaster = broadcaster,
+                        mac = "AA:BB:CC:DD:EE:FF",
+                        broadcastAddress = DEFAULT_BROADCAST_ADDRESS,
+                        port = badPort,
+                    )
+
+                assertIs<WakeException.NetworkError>(result.exceptionOrNull(), "expected NetworkError for port $badPort")
+                assertEquals(0, broadcaster.sendCount, "broadcaster must not be invoked for port $badPort")
+            }
+        }
+
+    @Test
+    fun boundary_ports_and_padded_broadcast_address_are_canonicalized() =
+        runTest {
+            for (validPort in listOf(1, 65535)) {
+                val broadcaster = RecordingBroadcaster()
+                val result =
+                    performWake(
+                        broadcaster = broadcaster,
+                        mac = "AA:BB:CC:DD:EE:FF",
+                        broadcastAddress = "  192.168.1.255  ",
+                        port = validPort,
+                    )
+
+                assertTrue(result.isSuccess)
+                assertEquals("192.168.1.255", broadcaster.sentAddress)
+                assertEquals(validPort, broadcaster.sentPort)
+            }
+        }
 }

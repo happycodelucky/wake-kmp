@@ -50,10 +50,14 @@ import platform.posix.socket
 import platform.posix.uint32_tVar
 
 internal class PosixUdpBroadcaster : UdpBroadcaster {
+    @Suppress("ReturnCount") // Guard-clause validation before entering socket memScoped block.
     override suspend fun send(packet: ByteArray, broadcastAddress: String, port: Int): WakeSendOutcome {
         val hostOrderAddress =
             parseIpv4(broadcastAddress)
                 ?: return WakeSendOutcome.Failed("invalid broadcast address: $broadcastAddress")
+        if (port !in MIN_UDP_PORT..MAX_UDP_PORT) {
+            return WakeSendOutcome.Failed("invalid UDP port: $port (must be in $MIN_UDP_PORT..$MAX_UDP_PORT)")
+        }
         val networkOrderAddress = hostToNetworkOrder(hostOrderAddress)
 
         // Apple Kotlin/Native has no Dispatchers.IO; Default is the documented

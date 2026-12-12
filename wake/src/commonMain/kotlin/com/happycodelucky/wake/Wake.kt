@@ -39,7 +39,7 @@ import kotlin.native.ObjCName
  * Default Wake-on-LAN UDP port.
  *
  * Port 9 (the "discard" service) is the most common WoL convention; 7 (echo)
- * and 0 are also seen in the wild. The port rarely matters for waking — the
+ * is also seen in the wild. The port rarely matters for waking — the
  * target NIC matches on the magic-packet payload, not the destination port —
  * but 9 is the safe interoperable default.
  */
