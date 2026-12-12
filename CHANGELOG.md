@@ -7,6 +7,47 @@ changesets merged since the previous release, when its release PR is opened
 
 <!-- changesets: the Release PR workflow inserts each new release below this line. Keep it. -->
 
+## 1.2.1 — 2026-12-12
+
+### Fixes
+
+#### Fix ARP safety, subprocess timeout, cancellation propagation, and input validation ([#19](https://github.com/happycodelucky/wake-kmp/pull/19))
+
+Harden macOS sysctl ARP bounds checks, fix JVM ARP timeout/IP-matching/Windows parsing and cancellation propagation, and validate UDP ports and IPv4 broadcast addresses consistently across all targets.
+
+- **macOS ARP (`arp.def`):** Validate `out`, `rtm_msglen`, `rtm_addrs`, address families (`AF_INET`/`AF_LINK`), and `LLADDR(sdl)` bounds inside `wake_arp_lookup`, and retry `sysctl` on `ENOMEM` if the ARP table grows concurrently.
+- **JVM ARP (`JvmArpResolver`):** Drain `arp` stdout concurrently so the process timeout actually bounds hung commands and destroys the child on timeout or cancellation; match IPs as whole tokens instead of substrings (`192.168.1.1` no longer matches `192.168.1.10`); support Windows `arp -a` and hyphen-separated MACs; check the Linux `ATF_COM` (`0x2`) flag bit in `/proc/net/arp`; rethrow `CancellationException`.
+- **Cross-platform validation & cancellation (`DefaultWake`, `DefaultLookup`, `JvmUdpBroadcaster`, `PosixUdpBroadcaster`, `Ipv4`):** Validate `port` (`1..65535`; port 0 could never be sent) and dotted-quad IPv4 `broadcastAddress` before opening a socket (preventing silent port truncation on Apple and empty-string loopback sends via `InetAddress.getByName("")` on JVM/Android), reject leading-zero IPv4 octets, pass canonical IPv4 strings to resolvers, and rethrow `CancellationException` in `JvmUdpBroadcaster`.
+- **Stricter `broadcastAddress` on Android and JVM:** hostnames (e.g. `nas-broadcast.local`) and IPv6 literals used to be resolved and sent; `Wake.up` now fails them with `WakeException.NetworkError`. Pass a dotted-quad IPv4 address, resolving any hostname yourself first. Apple targets already required this.
+
+#### Harden MAC parsing, Apple POSIX transport, FakeWake atomics, and Android deps ([#20](https://github.com/happycodelucky/wake-kmp/pull/20))
+
+Enforce strict MAC separator placement, move Apple POSIX/sysctl I/O to Dispatchers.IO with EINTR/errno/short-write guards, unify FakeWake's atomic state, and drop unused kotlinx-coroutines-android.
+
+- **Strict MAC parsing (`MacAddressParsing`):** Reject mixed, stray, leading, trailing, and mispositioned separators (e.g. `AA:BB-CC:DD-EE:FF`, `:::AABBCCDDEEFF---`) while preserving the three documented formats (colon-separated, hyphen-separated, bare 12-digit hex).
+- **Apple POSIX / sysctl hardening (`PosixUdpBroadcaster`, `SysctlArpResolver`):** Run blocking POSIX/sysctl syscalls on `Dispatchers.IO` instead of `Dispatchers.Default`; capture `errno` immediately after failing syscalls; retry `sendto` on `EINTR`; verify full datagram length written; use `IntVar` for `SO_BROADCAST`; set `addr.sin_len`.
+- **Testing & build hygiene (`FakeWake`, `ArpResolver`, `wake/build.gradle.kts`, `LookupMac.jvm.kt`):** Derive `FakeWake.callCount` and `wasCalled` from `_calls` (single atomic, eliminating concurrent desync); add structural `equals`/`hashCode` to `ArpLookupOutcome.Resolved`; remove the unused `kotlinx-coroutines-android` dependency from `:wake`'s `androidMain`; fix the `LookupMac.jvm.kt` KDoc snippet to avoid `mapCatching` around a suspending call.
+
+#### Bump build toolchain and prune automated dependency-update tooling ([#24](https://github.com/happycodelucky/wake-kmp/pull/24))
+
+Build-only toolchain refresh from kmp-template; no change to Wake's public API.
+
+Routine toolchain sync from `kmp-template`, no public-API change:
+
+- Kotlin 2.4.10 → 2.4.21, AGP 9.4.1 → 9.5.3, SKIE 0.10.14 → 0.10.16, Dokka
+  2.2.0 → 2.3.1 (fixes CVE-2026-84939 and CVE-2026-110879), ktlint-gradle
+  14.2.0 → 15.0.1, ktlint-cli 1.8.0 → 2.0.0 (moved to
+  `io.github.ktlint.core:ktlint-cli`), Gradle wrapper 9.7.1 → 9.9.4,
+  `jdx/mise-action` v4 → v5.
+- Removed the `ben-manes-versions`, `version-catalog-update`, and
+  `com.autonomousapps.dependency-analysis` plugins and their
+  `mise run dependencies:*` tasks — dependency bumps are web-searched against
+  the real registries (CLAUDE.md §2), and dependency-analysis's AGP-version
+  advisory warning fired on every build.
+- Added `.github/dependabot.yml` for passive weekly Gradle + GitHub Actions
+  update PRs (labelled `no-changeset`), holding the Kotlin version ref since
+  it's SKIE-bound.
+
 ## 1.2.0 — 2026-09-29
 
 ### Features
