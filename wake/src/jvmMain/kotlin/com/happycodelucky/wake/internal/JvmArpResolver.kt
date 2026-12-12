@@ -131,6 +131,11 @@ internal suspend fun runArpCommand(command: List<String>, timeoutMillis: Long = 
  * Wait for the reader of an exited `arp` child to deliver its [output]. A read that
  * fails or never finishes is [ArpCommandOutcome.Unreadable], never an empty
  * [ArpCommandOutcome.Completed], which would parse as "not in the cache".
+ *
+ * One exception the JDK decides, not us: when the child exits before the reader
+ * blocks on its pipe, the JDK drains what the child wrote and closes the pipe, so a
+ * descendant still holding it open yields a normal EOF here, not a timeout. Output
+ * written before the child exited is kept either way, which is all a real `arp` writes.
  */
 internal fun awaitArpOutput(output: Future<String>, timeoutMillis: Long = OUTPUT_READ_TIMEOUT_MILLIS): ArpCommandOutcome =
     try {
