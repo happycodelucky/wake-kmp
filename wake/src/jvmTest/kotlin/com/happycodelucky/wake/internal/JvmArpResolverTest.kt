@@ -13,6 +13,8 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /**
  * Hermetic tests of the JVM ARP resolver's pure text parsers. Feeds sample
@@ -244,7 +246,7 @@ class JvmArpResolverTest {
     }
 
     @Test
-    fun arp_output_held_open_after_exit_returns_Failed_instead_of_NotFound() =
+    fun arp_output_held_open_after_exit_neither_hangs_nor_resolves() =
         runTest {
             val resolver =
                 JvmArpResolver(
@@ -253,7 +255,15 @@ class JvmArpResolverTest {
                     commandBuilder = { listOf("sh", "-c", "sleep 2 & exit 0") },
                 )
 
-            assertIs<ArpLookupOutcome.Failed>(resolver.resolve("192.168.1.5"))
+            // When a child exits, the JDK drains and closes its stdout pipe unless a read is already
+            // blocked on it. Whether the reader thread gets there first is a race, so a pipe held open
+            // by a descendant gives Failed (read timed out) or NotFound (drained to EOF) — Linux CI saw
+            // both. What must hold either way: the lookup returns long before the descendant exits.
+            val start = TimeSource.Monotonic.markNow()
+            val outcome = resolver.resolve("192.168.1.5")
+
+            assertTrue(start.elapsedNow() < 1500.milliseconds, "lookup waited on the held-open pipe")
+            assertTrue(outcome is ArpLookupOutcome.Failed || outcome is ArpLookupOutcome.NotFound, "unexpected $outcome")
         }
 
     @Test
