@@ -7,8 +7,8 @@
 [template]
 repo = "https://github.com/happycodelucky/kmp-template"
 branch = "main"
-last_synced = "3c348be806dced96c5d5a98809f73ff9d8f82f2b"
-last_synced_date = "2026-09-27"
+last_synced = "bf9d84ff22b163202d8de7746be8cd87de84f73a"
+last_synced_date = "2026-12-11"
 
 # Render map: how template paths and text read in this repo. Generated from the template's
 # scripts/init.sh rules; edit it where this repo deliberately differs. Replacements are
@@ -316,3 +316,63 @@ change = "b16e4c4 — remove Renovate"
 status = "adopted"
 reason = "The Renovate app was never installed here either (no Renovate PR ever)."
 synced = "2026-09-27"
+
+[[decision]]
+change = "01a8656 — add Dependabot version updates"
+status = "adopted"
+reason = "Deferred on the first sync pass; re-raised given the template's own stance moved (bf9d84f removes ben-manes/VCU/dependency-analysis and leans on Dependabot + registry web-searches instead). User chose to adopt now. Rendered without the Compose-BOM ignore or the docs/pip block — wake has neither."
+synced = "2026-12-11"
+
+[[decision]]
+change = "f7e3b33 — capture the Android Context with an androidx.startup initializer"
+status = "skipped"
+reason = "Contradicts CLAUDE.md §1: Wake is stateless/one-shot with no AutoCloseable, no androidx.startup attach, no global test-override stack."
+synced = "2026-12-11"
+
+[[decision]]
+change = "3d7c12c — fix stale mise task names (apiCheck/apiDump) in comments"
+status = "skipped"
+reason = "N/A — wake's mise.toml and convention plugin already say api:check/api:dump correctly; no stale apiCheck/apiDump text exists here."
+synced = "2026-12-11"
+
+[[decision]]
+change = "66931a2, bf9d84f (toolchain sub-unit) — bump Kotlin/AGP/SKIE/Dokka/ktlint/Gradle wrapper"
+status = "adapted"
+reason = "Done via registry verification (Adoptium/Maven Central/Gradle Plugin Portal/GitHub releases API), not copied from the template's pins: Kotlin 2.4.21 (SKIE 0.10.16's ceiling; 2.5.0 is stable but SKIE doesn't support it yet, touchlab/SKIE#215), AGP 9.5.3, SKIE 0.10.16, Dokka 2.3.1, ktlint-gradle 15.0.1, ktlint-cli 2.0.0 (confirmed moved to io.github.ktlint.core:ktlint-cli via Maven Central metadata + GitHub releases), Gradle wrapper 9.9.4. `./gradlew :wake:dependencies` confirms the new ktlint-cli coordinate resolves."
+synced = "2026-12-11"
+
+[[decision]]
+change = "b1dbf2e — bump Dokka, dependency-analysis, ben-manes, VCU, Kotest and Lifecycle"
+status = "skipped"
+reason = "Superseded by bf9d84f's removal of dependency-analysis/ben-manes/VCU in this same sync; Dokka bumped further (2.3.1) above. Kotest/Lifecycle: no such deps in wake's catalog."
+synced = "2026-12-11"
+
+[[decision]]
+change = "6a98e22 — bump jdx/mise-action to v5 in CI (security fix)"
+status = "adopted"
+reason = "ci.yml and release.yml bumped; docs.yml N/A (no docs site here)."
+synced = "2026-12-11"
+
+[[decision]]
+change = "f2bc787 — add a changeset for the toolchain refresh"
+status = "adapted"
+reason = "wake's own changeset (.changeset/paul-template-sync-057250.md) covers this sync's bumps and the tooling removal below."
+synced = "2026-12-11"
+
+[[decision]]
+change = "bf9d84f — remove ben-manes-versions, version-catalog-update, com.autonomousapps.dependency-analysis"
+status = "adopted"
+reason = "User confirmed: dependencies are bumped agentically (web-search the registries, CLAUDE.md §2) rather than via an automated catalog rewrite, and dependency-analysis's AGP-version advisory fired on every build. Removed the plugins, catalog entries, and the `dependencies:outdated`/`dependencies:update`/`dependencies:analyze` mise tasks; wake had no dependencyAnalysis{issues{}} tuning block to remove."
+synced = "2026-12-11"
+
+[[decision]]
+change = "bf9d84f — remove unused kotlinx-coroutines-android / androidx-compose-material-icons-extended"
+status = "skipped"
+reason = "N/A — grep confirms neither appears anywhere in wake's catalog or any module's build.gradle.kts."
+synced = "2026-12-11"
+
+[[decision]]
+change = "bf9d84f — remove stray .changeset/paul-update-repo-fb2f87.md from the template's own main"
+status = "skipped"
+reason = "Template-only housekeeping (an accidental commit on the template's main); never rendered downstream."
+synced = "2026-12-11"
