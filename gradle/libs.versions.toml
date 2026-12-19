@@ -25,7 +25,7 @@ kotlin = "2.4.21"
 # requires Gradle >= 9.6.0 (satisfied by the 9.9.4 wrapper below).
 agp = "9.5.3"
 # 0.10.16 adds Kotlin 2.4.20/2.4.21 support.
-skie = "0.10.16"
+skie = "0.10.17"
 # XCFramework → GitHub Release asset → SPM (CLAUDE.md §9).
 kmmbridge = "1.2.1"
 # Kotlin API doc generator; Dokka v2 task layout. 2.3.1 fixes CVE-2026-84939
@@ -69,7 +69,7 @@ kotlinx-atomicfu = "0.33.0"
 # KotlinResult (happycodelucky/kotlinresult-kmp): `Result<T>`, a Swift-friendly
 # mirror of kotlin.Result (Swift: `KotlinResult`). Wake exposes it at its public
 # API and `export`s it into WakeKit (see wake/build.gradle.kts).
-kotlinresult = "1.1.0"
+kotlinresult = "1.1.1"
 
 # --- Lint ------------------------------------------------------------------
 # The ktlint tool itself. 2.0.0 moved from com.pinterest.ktlint:ktlint-cli to
